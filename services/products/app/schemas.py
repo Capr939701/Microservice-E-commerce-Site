@@ -12,3 +12,12 @@ class ProductIn(BaseModel):
 class ProductOut(ProductIn):
     model_config = ConfigDict(from_attributes=True)
     id: int
+
+
+class StockItemIn(BaseModel):
+    product_id: int = Field(gt=0)
+    qty: int = Field(gt=0)
+
+
+class StockBatchIn(BaseModel):
+    items: list[StockItemIn] = Field(min_length=1)

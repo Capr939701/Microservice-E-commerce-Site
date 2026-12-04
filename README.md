@@ -9,13 +9,13 @@ A small, working e-commerce system built as independent microservices, to demons
 | Week | Scope | State |
 |---|---|---|
 | 1 | Repo, Compose, Postgres + pgAdmin, Auth service, Products service | Done |
-| 2 | Cart, Order, Payment (Razorpay), Nginx gateway, React frontend | Planned |
+| 2 | Cart, Order, Payment (Razorpay), Nginx gateway, React frontend | Done (Payment uses MockProvider; Razorpay stubbed) |
 | 3 | Health/circuit breaker, failure control panel, GitHub Actions, load test | Planned |
 | 4 | AIOps (2 features), diagrams, demo script | Planned |
 
 ## Tech stack
 
-Python 3.12 · FastAPI · SQLAlchemy 2 · PostgreSQL 16 · pgAdmin 4 · Docker Compose · JWT (PyJWT) + bcrypt
+Python 3.12 · FastAPI · httpx · SQLAlchemy 2 · PostgreSQL 16 · pgAdmin 4 · Docker Compose · JWT (PyJWT) + bcrypt
 
 ## Quick start
 
@@ -28,9 +28,16 @@ docker compose up --build
 
 | What | URL |
 |---|---|
+| Frontend (React + Vite) | http://localhost:3000 |
+| API Gateway (Nginx) | http://localhost:8080 |
 | Auth API docs (Swagger) | http://localhost:8001/docs |
 | Products API docs (Swagger) | http://localhost:8002/docs |
+| Cart API docs (Swagger) | http://localhost:8003/docs |
+| Order API docs (Swagger) | http://localhost:8004/docs |
+| Payment API docs (Swagger) | http://localhost:8005/docs |
 | pgAdmin | http://localhost:5050 |
+
+> **Frontend note:** The upcoming React frontend talks **only** to `http://localhost:8080` (the Nginx API gateway). The direct service ports (`8001`–`8004`) remain exposed for local development and Swagger debugging.
 
 **pgAdmin:** log in with `PGADMIN_EMAIL` / `PGADMIN_PASSWORD` from `.env`. The server `ecommerce-postgres` is pre-registered; enter the Postgres password once when prompted. You will see the five databases separately: `auth_db`, `products_db`, `cart_db`, `order_db`, `payment_db`.
 
@@ -54,6 +61,68 @@ curl localhost:8002/products
 curl -X POST localhost:8002/products -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' -d '{"name":"Webcam","price":2499,"stock":10}'
 ```
+
+## Cart and the failure demo
+
+```bash
+# user token from /auth/login, then:
+curl -X POST localhost:8003/cart/items -H "Authorization: Bearer $USER_TOKEN" \
+  -H 'Content-Type: application/json' -d '{"product_id":1,"qty":2}'
+curl localhost:8003/cart -H "Authorization: Bearer $USER_TOKEN"
+
+docker compose stop products          # simulate an outage
+# adding items now returns 503 with a friendly message; viewing and removing still work
+docker compose start products         # recovery, no Cart restart needed
+```
+
+## Orders and stock reservation
+
+```bash
+# Place an order from the current cart (re-fetches live prices and reserves stock)
+curl -X POST localhost:8004/orders -H "Authorization: Bearer $USER_TOKEN"
+
+# View your orders (or GET /admin/orders with an admin token)
+curl localhost:8004/orders -H "Authorization: Bearer $USER_TOKEN"
+
+# Internal saga transitions (require X-Internal-Key from .env)
+curl -X POST localhost:8004/internal/orders/1/confirm -H "X-Internal-Key: $INTERNAL_API_KEY"
+curl -X POST localhost:8004/internal/orders/1/fail    -H "X-Internal-Key: $INTERNAL_API_KEY"
+```
+
+## Payments (MockProvider)
+
+```bash
+# 1. Create a payment for a PENDING order (amount comes from Order, in paise)
+curl -X POST localhost:8080/payments/create -H "Authorization: Bearer $USER_TOKEN" \
+  -H 'Content-Type: application/json' -d '{"order_id":1}'
+
+# 2. Simulate checkout popup (only enabled when PAYMENT_PROVIDER=mock)
+curl -X POST localhost:8080/payments/mock/simulate -H "Authorization: Bearer $USER_TOKEN" \
+  -H 'Content-Type: application/json' -d '{"payment_id":1,"outcome":"success"}'
+
+# 3. Verify signature -> marks PAID & confirms order (or FAILED & releases stock on bad signature)
+curl -X POST localhost:8080/payments/verify -H "Authorization: Bearer $USER_TOKEN" \
+  -H 'Content-Type: application/json' -d '{"provider_order_id":"...","provider_payment_id":"...","signature":"..."}'
+```
+
+## API Gateway (Nginx)
+
+All public routes are served through `http://localhost:8080` without path rewriting (`/auth/*`, `/products*`, `/cart*`, `/orders*`, `/admin/orders*`, `/payments*`), plus `/health` and per-service `/<service>/health` checks. `/internal/*` routes are blocked with `404` at the gateway, and unreachable upstreams return JSON `503`.
+
+```bash
+bash scripts/test_gateway.sh
+bash scripts/e2e.sh
+```
+
+`scripts/e2e.sh` exercises the full stack via `http://localhost:8080`: user registration/login, admin login from `.env`, `/internal/*` `404` blocking, `403` on user `POST /products`, happy-path order + mock payment (`CONFIRMED`, cart cleared, stock decremented), and failed-payment stock restoration (`FAILED`, stock restored).
+
+## Frontend (React + Vite)
+
+- Docker serves the production build on `http://localhost:3000` (SPA fallback via Nginx).
+- For local frontend dev outside Docker: `cd frontend && npm install && npm run dev` (talks to `VITE_API_URL`, default `http://localhost:8080`, using `VITE_PAYMENT_PROVIDER`, default `mock`).
+- Customer persona: `/shop`, `/cart`, `/orders`, plus checkout & payment (`POST /payments/create` -> provider modal -> `POST /payments/verify`) with `Retry verification` if verification returns `503`.
+- Admin persona (log in with `ADMIN_EMAIL` / `ADMIN_PASSWORD` from `.env`): lands on `/admin` dashboard, plus `/admin/products` (create/edit/delete with low-stock highlighting) and `/admin/orders` (status filter, newest first).
+- Run unit tests: `cd frontend && npm test`.
 
 ## Verify data persistence
 

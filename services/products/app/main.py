@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from . import models, schemas
 from .database import Base, SessionLocal, engine, get_db
-from .security import require_admin
+from .security import require_admin, require_internal_key
 
 SEED = [
     ("Wireless Mouse", "Ergonomic 2.4GHz mouse", 799, 50),
@@ -89,3 +89,73 @@ def delete_product(product_id: int, db: Session = Depends(get_db)):
     db.delete(product)
     db.commit()
     return Response(status_code=204)
+
+
+def _load_locked_products(
+    body: schemas.StockBatchIn | list[schemas.StockItemIn], db: Session
+) -> tuple[dict[int, int], dict[int, models.Product]]:
+    """Aggregate batch quantities per product and lock matching rows in deterministic order."""
+    items = body.items if isinstance(body, schemas.StockBatchIn) else body
+    if not items:
+        raise HTTPException(422, "Batch must contain at least one item")
+    totals: dict[int, int] = {}
+    for item in items:
+        totals[item.product_id] = totals.get(item.product_id, 0) + item.qty
+
+    ordered_ids = sorted(totals.keys())
+    products = {
+        p.id: p
+        for p in db.scalars(
+            select(models.Product)
+            .where(models.Product.id.in_(ordered_ids))
+            .order_by(models.Product.id)
+            .with_for_update()
+        ).all()
+    }
+    missing = [pid for pid in ordered_ids if pid not in products]
+    if missing:
+        db.rollback()
+        raise HTTPException(404, f"Product {missing[0]} not found")
+    return totals, products
+
+
+@app.post("/internal/stock/reserve", dependencies=[Depends(require_internal_key)])
+def reserve_stock(
+    body: schemas.StockBatchIn | list[schemas.StockItemIn], db: Session = Depends(get_db)
+):
+    """Atomically reserve stock for all requested items in a single transaction."""
+    totals, products = _load_locked_products(body, db)
+    for pid, qty in totals.items():
+        product = products[pid]
+        if product.stock < qty:
+            db.rollback()
+            raise HTTPException(
+                409,
+                f"Insufficient stock for '{product.name}': requested {qty}, available {product.stock}",
+            )
+    for pid, qty in totals.items():
+        products[pid].stock -= qty
+    db.commit()
+    return {
+        "reserved": [
+            {"product_id": pid, "qty": qty, "stock": products[pid].stock}
+            for pid, qty in totals.items()
+        ]
+    }
+
+
+@app.post("/internal/stock/release", dependencies=[Depends(require_internal_key)])
+def release_stock(
+    body: schemas.StockBatchIn | list[schemas.StockItemIn], db: Session = Depends(get_db)
+):
+    """Add previously reserved stock back in a single transaction."""
+    totals, products = _load_locked_products(body, db)
+    for pid, qty in totals.items():
+        products[pid].stock += qty
+    db.commit()
+    return {
+        "released": [
+            {"product_id": pid, "qty": qty, "stock": products[pid].stock}
+            for pid, qty in totals.items()
+        ]
+    }

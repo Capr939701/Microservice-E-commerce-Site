@@ -49,11 +49,69 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/products_db
       JWT_SECRET: ${JWT_SECRET}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
     ports:
       - "8002:8000"
     depends_on:
       postgres:
         condition: service_healthy
+
+  cart:
+    build: ./services/cart
+    environment:
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/cart_db
+      JWT_SECRET: ${JWT_SECRET}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
+      PRODUCTS_URL: http://products:8000
+    ports:
+      - "8003:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy   # deliberately NOT dependent on products: Cart must start without it
+
+  order:
+    build: ./services/order
+    environment:
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/order_db
+      JWT_SECRET: ${JWT_SECRET}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
+      CART_URL: http://cart:8000
+      PRODUCTS_URL: http://products:8000
+    ports:
+      - "8004:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy   # deliberately NOT dependent on cart/products: Order must start without them
+
+  payment:
+    build: ./services/payment
+    environment:
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/payment_db
+      JWT_SECRET: ${JWT_SECRET}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-mock}
+      MOCK_PAYMENT_SECRET: ${MOCK_PAYMENT_SECRET}
+      ORDER_URL: http://order:8000
+    ports:
+      - "8005:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy   # deliberately NOT dependent on order: Payment must start without it
+
+  gateway:
+    build: ./infra/gateway
+    ports:
+      - "8080:80"
+    # Deliberately no depends_on: gateway starts even if some upstream services are down.
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: http://localhost:8080
+        VITE_PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-mock}
+    ports:
+      - "3000:80"
 
 volumes:
   pgdata:
