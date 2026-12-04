@@ -1,9 +1,11 @@
-"""Verifies JWTs issued by the Auth service. Products never calls Auth or its DB."""
+"""Verifies JWTs issued by the Auth service and internal API keys. Products never calls Auth or its DB."""
+import hmac
+
 import jwt
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, Header, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from .config import JWT_ALGORITHM, JWT_SECRET
+from .config import INTERNAL_API_KEY, JWT_ALGORITHM, JWT_SECRET
 
 bearer = HTTPBearer()
 
@@ -19,3 +21,14 @@ def require_admin(claims: dict = Depends(current_claims)) -> dict:
     if claims.get("role") != "admin":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Admin access required")
     return claims
+
+
+def require_internal_key(
+    x_internal_key: str | None = Header(default=None, alias="X-Internal-Key"),
+) -> None:
+    if (
+        not INTERNAL_API_KEY
+        or not x_internal_key
+        or not hmac.compare_digest(x_internal_key, INTERNAL_API_KEY)
+    ):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Invalid internal API key")

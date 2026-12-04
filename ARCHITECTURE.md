@@ -32,17 +32,57 @@ React UI (User / Admin)
 auth_db products_db cart_db order_db payment_db
 ```
 
+## Gateway routing (Nginx on :8080)
+
+```
+Client / React UI ──► http://localhost:8080 (Nginx)
+                         ├── /health                 -> {"service":"gateway","status":"ok"}
+                         ├── /internal/*             -> 404 (blocked externally)
+                         ├── /auth/*                 -> auth:8000
+                         ├── /products*              -> products:8000
+                         ├── /cart*                  -> cart:8000
+                         ├── /orders*, /admin/orders* -> order:8000
+                         └── /payments*              -> payment:8000
+```
+
+- Uses Docker's DNS resolver (`127.0.0.11`, `valid=5s`) with variables in `proxy_pass`, so Nginx starts even if some services (such as `payment`) are absent or stopped and round-robins across `--scale` replicas.
+- Preserves `Authorization` and `X-Served-By`, sets `X-Request-ID` if missing, uses short timeouts (`2s` connect, `10s` read), and returns JSON `503` (`{"detail":"<service> is currently unavailable"}`) when an upstream cannot be reached.
+
+## Frontend (`frontend/`, React + Vite on :3000)
+
+- Talks exclusively to the Nginx gateway (`VITE_API_URL`, default `http://localhost:8080`) via one `fetch` wrapper (`src/api/client.js`) that attaches `Authorization`, maps `503` `detail` banners, and auto-logs out on `401`.
+- Implements both customer (`/login`, `/register`, `/shop`, `/cart`, `/orders`, plus checkout and payment via `src/payments/` selecting `mock` or stubbed `razorpay` from `VITE_PAYMENT_PROVIDER`) and admin (`/admin`, `/admin/products`, `/admin/orders`) personas behind `ProtectedRoute` (`requiredRole="admin"` renders a 403 page for non-admins; role checks in UI are UX only while backend services enforce authorization).
+- Displays a footer system-status strip polling `/health`, `/products/health`, `/cart/health`, `/orders/health`, and `/payments/health` every 5s, keeping Cart and Orders usable even when Products is down.
+
 ## Services
 
 | Service | Owns | Responsibility | Calls |
 |---|---|---|---|
 | Auth | `auth_db.users` | Register, login, issue JWTs, roles | none |
 | Products | `products_db.products` | Catalogue and stock; admin-only writes | none (verifies JWT locally) |
-| Cart *(W2)* | `cart_db` | Per-user cart | Products |
-| Order *(W2)* | `order_db` | Order lifecycle | Cart, Products, Payment |
-| Payment *(W2)* | `payment_db` | Razorpay order and signature verification | Razorpay |
+| Cart | `cart_db.carts`, `cart_db.cart_items` | Per-user cart; validates items and stock | Products (add/update only) |
+| Order | `order_db.orders`, `order_db.order_items` | Order lifecycle (`PENDING`, `CONFIRMED`, `FAILED`, `CANCELLED`) | Cart, Products |
+| Payment | `payment_db.payments` | Payment creation, provider abstraction (`mock`/`razorpay` stub), HMAC verification | Order |
 
 **Rule:** a service never reads another service's database. It only calls that service's API.
+
+## Graceful degradation (Cart)
+
+| Products is down | Cart behaviour |
+|---|---|
+| View cart | Works (name and price are snapshotted when an item is added) |
+| Remove item / clear cart | Works |
+| Add item / change quantity | 503 "catalogue temporarily unavailable" after a 1s timeout and one retry |
+| Cart service startup | Works (no dependency on Products at boot) |
+
+Trade-off: snapshotted prices can go stale. Order re-fetches live prices and stock before reserving stock and saving the order.
+
+## Order flow and graceful degradation
+
+1. `POST /orders` reads the caller's cart (forwarding the JWT; empty cart → `400`), re-fetches live price and stock from Products, reserves stock atomically via `POST /internal/stock/reserve` (`409` if any item is short), and saves the order as `PENDING` with the fresh prices.
+2. Every inter-service call uses a short timeout and one retry. If Cart or Products is unreachable, Order returns `503` and leaves no half-created order or reserved stock (releasing stock if saving the order fails).
+3. Internal endpoints protected by `X-Internal-Key`: `POST /internal/orders/{id}/confirm` transitions `PENDING` → `CONFIRMED` and clears the user's cart; `POST /internal/orders/{id}/fail` transitions `PENDING` → `FAILED` and releases reserved stock. Both are idempotent so repeated calls do not double-release stock.
+4. Order starts independently of Cart and Products at boot.
 
 ## Authentication flow
 
@@ -66,6 +106,6 @@ See [docs/adr/](docs/adr/) for full decision records.
 
 ## Planned flows
 
-**Order saga (Week 2):** create order `PENDING` → reserve stock → create Razorpay order → client pays → backend verifies HMAC signature → `CONFIRMED`; on any failure release stock and mark `FAILED`.
+**Order saga (Week 2):** `POST /orders` creates order `PENDING` after reserving stock → `POST /payments/create` creates a `CREATED` payment using the Order's total → client completes checkout (`POST /payments/mock/simulate` in mock mode) → `POST /payments/verify` checks the HMAC-SHA256 signature and calls `POST /internal/orders/{id}/confirm` (`PAID` + `CONFIRMED` + cart cleared) or `POST /internal/orders/{id}/fail` (`FAILED` + stock released). If Order is unreachable during verify, Payment returns `503` and stays `CREATED` so verification can be retried.
 
 **Resilience (Week 3):** `/health` per service, timeouts and retries on inter-service calls, a simple circuit breaker, and an admin control panel to stop and start services.
