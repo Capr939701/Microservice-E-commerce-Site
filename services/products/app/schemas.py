@@ -4,6 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field
 class ProductIn(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     description: str = ""
+    category: str = Field(default="General", min_length=1, max_length=100)
     price: float = Field(gt=0)
     stock: int = Field(ge=0)
     image_url: str = ""

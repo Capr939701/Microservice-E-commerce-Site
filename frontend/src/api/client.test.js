@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ApiError,
   apiRequest,
+  checkHealth,
   decodeJwtPayload,
   getStoredToken,
   setStoredToken,
@@ -102,5 +103,20 @@ describe("API client", () => {
       status: 403,
       message: "You don't have permission",
     });
+  });
+
+  it("reports up, degraded (open dependency breaker), and down from checkHealth", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(makeJsonResponse(200, { status: "ok", dependencies: { products: "closed" } }, "OK"))
+        .mockResolvedValueOnce(makeJsonResponse(200, { status: "ok", dependencies: { products: "open" } }, "OK"))
+        .mockResolvedValueOnce(makeJsonResponse(503, { detail: "down" }))
+    );
+
+    expect(await checkHealth("/cart/health")).toBe("up");
+    expect(await checkHealth("/cart/health")).toBe("degraded");
+    expect(await checkHealth("/products/health")).toBe("down");
   });
 });

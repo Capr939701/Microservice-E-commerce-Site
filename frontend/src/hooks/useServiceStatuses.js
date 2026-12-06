@@ -9,6 +9,12 @@ export const MONITORED_SERVICES = [
   { key: "payment", label: "Payment", path: "/payments/health" },
 ];
 
+const STATUS_REFRESH_EVENT = "ecommerce:refresh-status";
+
+export function triggerStatusRefresh() {
+  window.dispatchEvent(new Event(STATUS_REFRESH_EVENT));
+}
+
 export function useServiceStatuses(pollMs = 5000) {
   const [statuses, setStatuses] = useState({});
 
@@ -26,9 +32,11 @@ export function useServiceStatuses(pollMs = 5000) {
 
     poll();
     const id = setInterval(poll, pollMs);
+    window.addEventListener(STATUS_REFRESH_EVENT, poll);
     return () => {
       active = false;
       clearInterval(id);
+      window.removeEventListener(STATUS_REFRESH_EVENT, poll);
     };
   }, [pollMs]);
 

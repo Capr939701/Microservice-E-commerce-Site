@@ -63,6 +63,8 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       INTERNAL_API_KEY: ${INTERNAL_API_KEY}
       PRODUCTS_URL: http://products:8000
+      CB_FAILURE_THRESHOLD: ${CB_FAILURE_THRESHOLD:-5}
+      CB_RECOVERY_TIMEOUT: ${CB_RECOVERY_TIMEOUT:-15}
     ports:
       - "8003:8000"
     depends_on:
@@ -77,6 +79,8 @@ services:
       INTERNAL_API_KEY: ${INTERNAL_API_KEY}
       CART_URL: http://cart:8000
       PRODUCTS_URL: http://products:8000
+      CB_FAILURE_THRESHOLD: ${CB_FAILURE_THRESHOLD:-5}
+      CB_RECOVERY_TIMEOUT: ${CB_RECOVERY_TIMEOUT:-15}
     ports:
       - "8004:8000"
     depends_on:
@@ -91,7 +95,11 @@ services:
       INTERNAL_API_KEY: ${INTERNAL_API_KEY}
       PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-mock}
       MOCK_PAYMENT_SECRET: ${MOCK_PAYMENT_SECRET}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
       ORDER_URL: http://order:8000
+      CB_FAILURE_THRESHOLD: ${CB_FAILURE_THRESHOLD:-5}
+      CB_RECOVERY_TIMEOUT: ${CB_RECOVERY_TIMEOUT:-15}
     ports:
       - "8005:8000"
     depends_on:
@@ -109,9 +117,47 @@ services:
       context: ./frontend
       args:
         VITE_API_URL: http://localhost:8080
-        VITE_PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-mock}
+        VITE_PAYMENT_PROVIDER: ${VITE_PAYMENT_PROVIDER:-${PAYMENT_PROVIDER:-mock}}
     ports:
       - "3000:80"
+
+  control:
+    build: ./services/control
+    environment:
+      JWT_SECRET: ${JWT_SECRET}
+    volumes:
+      # DEMO-ONLY: mounting docker.sock grants root-equivalent access to the host Docker daemon.
+      - /var/run/docker.sock:/var/run/docker.sock
+    ports:
+      - "8006:8000"
+
+  loadtest:
+    image: locustio/locust:2.32.4
+    profiles: ["loadtest"]
+    volumes:
+      - ./tests/load:/mnt/locust:ro
+      - ./loadtest-results:/results
+    environment:
+      TARGET_HOST: http://gateway:80
+      USERS: ${USERS:-24}
+      SPAWN_RATE: ${SPAWN_RATE:-6}
+      DURATION: ${DURATION:-20s}
+      RUN_NAME: ${RUN_NAME:-run}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        locust -f /mnt/locust/locustfile.py
+        --headless
+        --host "$$TARGET_HOST"
+        -u "$$USERS"
+        -r "$$SPAWN_RATE"
+        -t "$$DURATION"
+        --csv "/results/$$RUN_NAME"
+        --only-summary
+        > "/results/$${RUN_NAME}_summary.txt" 2>&1;
+        code=$$?;
+        cat "/results/$${RUN_NAME}_summary.txt";
+        exit $$code
 
 volumes:
   pgdata:

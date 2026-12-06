@@ -1,14 +1,14 @@
-import socket
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import clients, models, schemas
 from .database import Base, engine, get_db
+from .observability import setup_observability
 from .security import bearer_token, current_user_id, require_admin, require_internal_key
 
 
@@ -20,13 +20,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Order Service", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
-
-
-@app.middleware("http")
-async def served_by(request: Request, call_next):
-    response = await call_next(request)
-    response.headers["X-Served-By"] = socket.gethostname()
-    return response
+setup_observability(app, "order")
 
 
 def to_out(order: models.Order) -> schemas.OrderOut:
@@ -54,7 +48,14 @@ def to_out(order: models.Order) -> schemas.OrderOut:
 @app.get("/health")
 def health(db: Session = Depends(get_db)):
     db.execute(select(1))
-    return {"service": "order", "status": "ok"}
+    return {
+        "service": "order",
+        "status": "ok",
+        "dependencies": {
+            "cart": clients.cart_breaker.state,
+            "products": clients.products_breaker.state,
+        },
+    }
 
 
 @app.post("/orders", response_model=schemas.OrderOut, status_code=201)

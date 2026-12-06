@@ -7,7 +7,11 @@ INTERNAL_API_KEY = os.getenv("INTERNAL_API_KEY", "")
 
 PAYMENT_PROVIDER = os.getenv("PAYMENT_PROVIDER", "mock").lower()
 MOCK_PAYMENT_SECRET = os.getenv("MOCK_PAYMENT_SECRET", "")
+RAZORPAY_KEY_ID = os.getenv("RAZORPAY_KEY_ID", "")
+RAZORPAY_KEY_SECRET = os.getenv("RAZORPAY_KEY_SECRET", "")
 
 ORDER_URL = os.getenv("ORDER_URL", "http://order:8000")
 ORDER_TIMEOUT = float(os.getenv("ORDER_TIMEOUT", "2.0"))
 ORDER_RETRIES = int(os.getenv("ORDER_RETRIES", "1"))
+CB_FAILURE_THRESHOLD = int(os.getenv("CB_FAILURE_THRESHOLD", "5"))
+CB_RECOVERY_TIMEOUT = float(os.getenv("CB_RECOVERY_TIMEOUT", "15.0"))

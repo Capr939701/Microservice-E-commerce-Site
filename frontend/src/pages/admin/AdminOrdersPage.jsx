@@ -1,12 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Package } from "lucide-react";
 import { api } from "../../api/client";
 import { Banner } from "../../components/Banner";
+import { Badge, Button, Card, EmptyState, TableSkeleton } from "../../components/ui";
+import { formatPrice } from "../../utils/format";
 
 const STATUS_FILTERS = ["ALL", "PENDING", "CONFIRMED", "FAILED", "CANCELLED"];
 
-function formatPrice(amount) {
-  return `₹${Number(amount).toFixed(2)}`;
-}
+const STATUS_TONE = {
+  PENDING: "warning",
+  CONFIRMED: "success",
+  FAILED: "danger",
+  CANCELLED: "neutral",
+};
 
 export function AdminOrdersPage() {
   const [orders, setOrders] = useState([]);
@@ -46,9 +52,10 @@ export function AdminOrdersPage() {
           <h1>All Orders</h1>
           <p className="muted">Newest orders across all customers.</p>
         </div>
-        <label className="filter-control">
-          <span className="muted">Status:</span>
+        <label className="filter-control" htmlFor="admin-orders-status">
+          <span className="muted small-text">Status</span>
           <select
+            id="admin-orders-status"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
             aria-label="Filter orders by status"
@@ -70,22 +77,29 @@ export function AdminOrdersPage() {
       />
 
       {loading ? (
-        <div className="state-box">Loading orders...</div>
+        <TableSkeleton rows={5} />
       ) : error ? (
-        <div className="empty-card">
-          <h3>Orders could not be loaded</h3>
-        </div>
+        <EmptyState
+          icon={Package}
+          title="Orders could not be loaded"
+          action={
+            <Button variant="secondary" onClick={loadOrders}>
+              Retry
+            </Button>
+          }
+        />
       ) : visibleOrders.length === 0 ? (
-        <div className="empty-card">
-          <h3>No matching orders</h3>
-          <p className="muted">
-            {statusFilter === "ALL"
+        <EmptyState
+          icon={Package}
+          title="No matching orders"
+          description={
+            statusFilter === "ALL"
               ? "No orders have been placed yet."
-              : `No orders in status ${statusFilter}.`}
-          </p>
-        </div>
+              : `No orders in status ${statusFilter}.`
+          }
+        />
       ) : (
-        <div className="card table-wrap">
+        <Card className="table-wrap" padded={false}>
           <table className="data-table">
             <thead>
               <tr>
@@ -108,16 +122,19 @@ export function AdminOrdersPage() {
                   <td>User #{order.user_id}</td>
                   <td>{formatPrice(order.total)}</td>
                   <td>
-                    <span className={`status-badge status-${order.status.toLowerCase()}`}>
+                    <Badge
+                      tone={STATUS_TONE[order.status] || "neutral"}
+                      className={`status-badge status-${order.status.toLowerCase()}`}
+                    >
                       {order.status}
-                    </span>
+                    </Badge>
                   </td>
                   <td>{new Date(order.created_at).toLocaleString()}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-        </div>
+        </Card>
       )}
     </section>
   );

@@ -48,7 +48,7 @@ check_endpoint GET /auth/health 200 '"service":"auth"'
 check_endpoint GET /products/health 200 '"service":"products"'
 check_endpoint GET /cart/health 200 '"service":"cart"'
 check_endpoint GET /orders/health 200 '"service":"order"'
-check_endpoint GET /payments/health 503 '"payment is currently unavailable"'
+check_endpoint GET /payments/health 200 '"service":"payment"'
 
 echo "==> Checking X-Served-By and X-Request-ID headers"
 hdrs="$(curl -sSI -H "X-Request-ID: gw-test-123" "$BASE_URL/products")"
@@ -56,10 +56,16 @@ echo "$hdrs" | grep -qi "^x-served-by:" || { echo "FAIL: missing X-Served-By hea
 echo "$hdrs" | grep -qi "^x-request-id: gw-test-123" || { echo "FAIL: X-Request-ID was not preserved"; exit 1; }
 echo "PASS: X-Served-By and X-Request-ID headers forwarded"
 
-echo "==> Checking /internal/* is blocked with 404"
+echo "==> Checking /internal/* and /metrics are blocked with 404"
 check_endpoint POST /internal/stock/reserve 404 '"Not found"'
 check_endpoint POST /internal/orders/1/confirm 404 '"Not found"'
 check_endpoint DELETE /internal/cart/1 404 '"Not found"'
+check_endpoint GET /metrics 404 '"Not found"'
+check_endpoint GET /auth/metrics 404 '"Not found"'
+check_endpoint GET /products/metrics 404 '"Not found"'
+check_endpoint GET /cart/metrics 404 '"Not found"'
+check_endpoint GET /orders/metrics 404 '"Not found"'
+check_endpoint GET /payments/metrics 404 '"Not found"'
 
 echo "==> Obtaining JWT via gateway for /cart test"
 PYTHON_BIN="$(command -v python3 || command -v python)"

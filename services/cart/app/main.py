@@ -1,13 +1,13 @@
-import socket
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import clients, models, schemas
 from .database import Base, engine, get_db
+from .observability import setup_observability
 from .security import current_user_id, require_internal_key
 
 
@@ -19,13 +19,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Cart Service", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
-
-
-@app.middleware("http")
-async def served_by(request: Request, call_next):
-    response = await call_next(request)
-    response.headers["X-Served-By"] = socket.gethostname()
-    return response
+setup_observability(app, "cart")
 
 
 def get_or_create_cart(db: Session, user_id: int) -> models.Cart:
@@ -70,7 +64,11 @@ def ensure_stock(product: dict, wanted: int):
 @app.get("/health")
 def health(db: Session = Depends(get_db)):
     db.execute(select(1))
-    return {"service": "cart", "status": "ok"}
+    return {
+        "service": "cart",
+        "status": "ok",
+        "dependencies": {"products": clients.products_breaker.state},
+    }
 
 
 # Viewing needs no call to Products (prices are snapshotted), so it works during a Products outage.

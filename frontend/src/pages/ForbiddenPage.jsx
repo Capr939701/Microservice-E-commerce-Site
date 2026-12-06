@@ -1,13 +1,18 @@
 import { Link } from "react-router-dom";
+import { ShieldAlert } from "lucide-react";
+import { EmptyState } from "../components/ui";
 
 export function ForbiddenPage() {
   return (
-    <section className="empty-card">
-      <h1>403 — Access denied</h1>
-      <p className="muted">You don't have permission to view this page.</p>
-      <Link to="/shop" className="btn btn-primary">
-        Go to Shop
-      </Link>
-    </section>
+    <EmptyState
+      icon={ShieldAlert}
+      title="403 — Access denied"
+      description="You don't have permission to view this page."
+      action={
+        <Link to="/shop" className="ui-btn ui-btn--primary ui-btn--md">
+          Go to Shop
+        </Link>
+      }
+    />
   );
 }

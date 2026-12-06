@@ -1,15 +1,23 @@
+import { useEffect } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { STORE_NAME } from "./config";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Navbar } from "./components/Navbar";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { SystemStatusFooter } from "./components/SystemStatusFooter";
 import { AuthProvider, useAuth } from "./context/AuthContext";
+import { CartProvider } from "./context/CartContext";
+import { SearchProvider } from "./context/SearchContext";
+import { ToastProvider } from "./context/ToastContext";
+import { AdminControlPage } from "./pages/admin/AdminControlPage";
 import { AdminDashboardPage } from "./pages/admin/AdminDashboardPage";
 import { AdminOrdersPage } from "./pages/admin/AdminOrdersPage";
 import { AdminProductsPage } from "./pages/admin/AdminProductsPage";
 import { CartPage } from "./pages/CartPage";
 import { LoginPage } from "./pages/LoginPage";
+import { NotFoundPage } from "./pages/NotFoundPage";
 import { OrdersPage } from "./pages/OrdersPage";
+import { ProductDetailPage } from "./pages/ProductDetailPage";
 import { RegisterPage } from "./pages/RegisterPage";
 import { ShopPage } from "./pages/ShopPage";
 
@@ -31,6 +39,7 @@ export function AppRoutes() {
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/shop" element={<ShopPage />} />
+          <Route path="/product/:id" element={<ProductDetailPage />} />
           <Route
             path="/cart"
             element={
@@ -71,7 +80,15 @@ export function AppRoutes() {
               </ProtectedRoute>
             }
           />
-          <Route path="*" element={<HomeRedirect />} />
+          <Route
+            path="/admin/control"
+            element={
+              <ProtectedRoute requiredRole="admin">
+                <AdminControlPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </main>
       <SystemStatusFooter />
@@ -80,12 +97,22 @@ export function AppRoutes() {
 }
 
 export default function App() {
+  useEffect(() => {
+    document.title = `${STORE_NAME} — Microservices E-Commerce`;
+  }, []);
+
   return (
     <ErrorBoundary>
       <AuthProvider>
-        <BrowserRouter>
-          <AppRoutes />
-        </BrowserRouter>
+        <CartProvider>
+          <SearchProvider>
+            <ToastProvider>
+              <BrowserRouter>
+                <AppRoutes />
+              </BrowserRouter>
+            </ToastProvider>
+          </SearchProvider>
+        </CartProvider>
       </AuthProvider>
     </ErrorBoundary>
   );

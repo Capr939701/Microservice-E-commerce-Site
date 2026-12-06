@@ -141,9 +141,18 @@ export async function apiRequest(path, options = {}) {
 export async function checkHealth(path) {
   try {
     const response = await fetch(`${API_URL}${path}`);
-    return response.ok;
+    if (!response.ok) return "down";
+    const contentType = response.headers?.get?.("content-type") || "";
+    if (contentType.includes("application/json")) {
+      const data = await response.json();
+      const deps = Object.values(data?.dependencies || {});
+      if (deps.some((state) => state === "open")) {
+        return "degraded";
+      }
+    }
+    return "up";
   } catch {
-    return false;
+    return "down";
   }
 }
 
@@ -160,7 +169,12 @@ export const api = {
       body: { email, password },
       skipAuthRedirect: true,
     }),
-  getProducts: () => apiRequest("/products"),
+  getProducts: (category) =>
+    apiRequest(
+      category ? `/products?category=${encodeURIComponent(category)}` : "/products"
+    ),
+  getProductCategories: () => apiRequest("/products/categories"),
+  getProduct: (productId) => apiRequest(`/products/${productId}`),
   getCart: () => apiRequest("/cart"),
   addToCart: (productId, qty = 1) =>
     apiRequest("/cart/items", {
@@ -206,4 +220,8 @@ export const api = {
   deleteProduct: (productId) =>
     apiRequest(`/products/${productId}`, { method: "DELETE" }),
   getAdminOrders: () => apiRequest("/admin/orders"),
+  getControlServices: () => apiRequest("/control/services"),
+  controlService: (name, action) =>
+    apiRequest(`/control/services/${name}/${action}`, { method: "POST" }),
+  getControlLog: () => apiRequest("/control/log"),
 };

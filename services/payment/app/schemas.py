@@ -12,6 +12,7 @@ class CreatePaymentOut(BaseModel):
     provider_order_id: str
     amount: int
     provider: str
+    public_key: str | None = None
 
 
 class MockSimulateIn(BaseModel):

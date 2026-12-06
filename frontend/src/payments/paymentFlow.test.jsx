@@ -28,9 +28,54 @@ describe("Frontend payment flow", () => {
     vi.restoreAllMocks();
   });
 
-  it("throws 'not implemented' for razorpay stub provider", async () => {
+  it("opens Razorpay checkout with mocked SDK and handles dismissal cleanly", async () => {
     const provider = getPaymentProvider("razorpay");
-    await expect(provider.pay({ payment_id: 1 })).rejects.toThrow("not implemented");
+
+    await expect(provider.pay({ payment_id: 1 })).rejects.toThrow("Missing Razorpay order details");
+
+    let capturedOpts = null;
+    window.Razorpay = vi.fn().mockImplementation((opts) => {
+      capturedOpts = opts;
+      return {
+        open: () => {
+          opts.handler({
+            razorpay_order_id: "order_rzp_1",
+            razorpay_payment_id: "pay_rzp_1",
+            razorpay_signature: "sig_rzp_1",
+          });
+        },
+      };
+    });
+
+    const result = await provider.pay({
+      payment_id: 1,
+      order_id: 7,
+      amount: 159800,
+      provider_order_id: "order_rzp_1",
+      public_key: "rzp_test_mock_only",
+    });
+    expect(capturedOpts.key).toBe("rzp_test_mock_only");
+    expect(capturedOpts.amount).toBe(159800);
+    expect(result).toEqual({
+      provider_order_id: "order_rzp_1",
+      provider_payment_id: "pay_rzp_1",
+      signature: "sig_rzp_1",
+    });
+
+    window.Razorpay = vi.fn().mockImplementation((opts) => ({
+      open: () => opts.modal.ondismiss(),
+    }));
+    await expect(
+      provider.pay({
+        payment_id: 1,
+        order_id: 7,
+        amount: 159800,
+        provider_order_id: "order_rzp_1",
+        public_key: "rzp_test_mock_only",
+      })
+    ).rejects.toMatchObject({ cancelled: true });
+
+    delete window.Razorpay;
   });
 
   it("completes payment successfully via Test payment modal", async () => {

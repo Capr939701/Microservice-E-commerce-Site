@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Banner } from "../components/Banner";
+import { Button, Card } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
 
 export function LoginPage() {
@@ -38,18 +39,21 @@ export function LoginPage() {
 
   return (
     <section className="auth-wrapper">
-      <div className="card auth-card">
+      <Card className="auth-card">
         <h1>Sign in</h1>
         <p className="muted">Sign in to manage your cart and place orders.</p>
-        <Banner
-          variant={error?.isServiceUnavailable ? "warning" : "error"}
-          title={error?.isServiceUnavailable ? "Service unavailable" : "Login failed"}
-          message={error?.message}
-        />
+        <div style={{ marginTop: "var(--space-4)" }}>
+          <Banner
+            variant={error?.isServiceUnavailable ? "warning" : "error"}
+            title={error?.isServiceUnavailable ? "Service unavailable" : "Login failed"}
+            message={error?.message}
+          />
+        </div>
         <form onSubmit={handleSubmit} className="form">
-          <label className="field">
+          <label className="field" htmlFor="login-email">
             <span>Email</span>
             <input
+              id="login-email"
               type="email"
               required
               autoComplete="email"
@@ -58,9 +62,10 @@ export function LoginPage() {
               placeholder="you@example.com"
             />
           </label>
-          <label className="field">
+          <label className="field" htmlFor="login-password">
             <span>Password</span>
             <input
+              id="login-password"
               type="password"
               required
               autoComplete="current-password"
@@ -69,14 +74,14 @@ export function LoginPage() {
               placeholder="Your password"
             />
           </label>
-          <button type="submit" className="btn btn-primary btn-full" disabled={submitting}>
+          <Button type="submit" variant="primary" size="lg" fullWidth loading={submitting}>
             {submitting ? "Signing in..." : "Sign in"}
-          </button>
+          </Button>
         </form>
         <p className="auth-footer muted">
           New here? <Link to="/register">Create an account</Link>
         </p>
-      </div>
+      </Card>
     </section>
   );
 }

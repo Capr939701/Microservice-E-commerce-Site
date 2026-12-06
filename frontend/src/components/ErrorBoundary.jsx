@@ -1,4 +1,7 @@
 import { Component } from "react";
+import { AlertTriangle } from "lucide-react";
+import { Button } from "./ui/Button";
+import { EmptyState } from "./ui/EmptyState";
 
 export class ErrorBoundary extends Component {
   constructor(props) {
@@ -13,18 +16,17 @@ export class ErrorBoundary extends Component {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="container">
-          <div className="empty-card">
-            <h2>Something went wrong</h2>
-            <p className="muted">An unexpected error occurred while rendering this view.</p>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => window.location.assign("/shop")}
-            >
-              Return to Shop
-            </button>
-          </div>
+        <div className="container" style={{ paddingTop: "var(--space-12)" }}>
+          <EmptyState
+            icon={AlertTriangle}
+            title="Something went wrong"
+            description="An unexpected error occurred while rendering this view."
+            action={
+              <Button variant="primary" onClick={() => window.location.assign("/shop")}>
+                Return to Shop
+              </Button>
+            }
+          />
         </div>
       );
     }

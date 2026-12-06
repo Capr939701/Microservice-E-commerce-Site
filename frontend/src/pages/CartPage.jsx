@@ -1,17 +1,27 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { ShoppingBag, Trash2 } from "lucide-react";
 import { api } from "../api/client";
 import { Banner } from "../components/Banner";
 import { OrderCard } from "../components/OrderCard";
 import { TestPaymentModal } from "../components/TestPaymentModal";
+import {
+  Button,
+  Card,
+  CartSkeleton,
+  EmptyState,
+  PriceTag,
+  ProductImage,
+  QuantityStepper,
+} from "../components/ui";
+import { useCart } from "../context/CartContext";
 import { usePaymentFlow } from "../hooks/usePaymentFlow";
-
-function formatPrice(amount) {
-  return `₹${Number(amount).toFixed(2)}`;
-}
+import { formatPrice } from "../utils/format";
 
 export function CartPage() {
+  const { setCartData, updateItemQty, removeItem, refreshCart, clearLocalCart } = useCart();
   const [cart, setCart] = useState(null);
+  const [productImages, setProductImages] = useState({});
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
   const [actionError, setActionError] = useState(null);
@@ -27,7 +37,13 @@ export function CartPage() {
     retryVerification,
     modalProps,
   } = usePaymentFlow({
-    onOrderUpdated: (updated) => setPlacedOrder(updated),
+    onOrderUpdated: (updated) => {
+      setPlacedOrder(updated);
+      if (updated?.status === "CONFIRMED") {
+        clearLocalCart();
+        refreshCart();
+      }
+    },
   });
 
   const loadCart = useCallback(async () => {
@@ -36,15 +52,29 @@ export function CartPage() {
     try {
       const data = await api.getCart();
       setCart(data);
+      setCartData(data);
     } catch (err) {
       setLoadError(err);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [setCartData]);
 
   useEffect(() => {
     loadCart();
+    api
+      .getProducts()
+      .then((list) => {
+        if (!Array.isArray(list)) return;
+        const map = {};
+        for (const p of list) {
+          if (p.image_url) map[p.id] = p.image_url;
+        }
+        setProductImages(map);
+      })
+      .catch(() => {
+        // Products may be down while Cart stays usable
+      });
   }, [loadCart]);
 
   async function handleQtyChange(productId, nextQty) {
@@ -52,7 +82,7 @@ export function CartPage() {
     setActionError(null);
     setBusyProductId(productId);
     try {
-      const updated = await api.updateCartItem(productId, nextQty);
+      const updated = await updateItemQty(productId, nextQty);
       setCart(updated);
     } catch (err) {
       setActionError(err);
@@ -65,7 +95,7 @@ export function CartPage() {
     setActionError(null);
     setBusyProductId(productId);
     try {
-      const updated = await api.removeCartItem(productId);
+      const updated = await removeItem(productId);
       setCart(updated);
     } catch (err) {
       setActionError(err);
@@ -111,7 +141,7 @@ export function CartPage() {
           onPay={startPayment}
           onRetryVerify={retryVerification}
           extraActions={
-            <Link to="/orders" className="btn btn-sm btn-outline">
+            <Link to="/orders" className="ui-btn ui-btn--secondary ui-btn--sm">
               View all orders
             </Link>
           }
@@ -148,80 +178,113 @@ export function CartPage() {
       />
 
       {loading ? (
-        <div className="state-box">Loading your cart...</div>
+        <CartSkeleton />
       ) : loadError ? (
-        <div className="empty-card">
-          <h3>Cart could not be loaded</h3>
-          <p className="muted">Please retry once the Cart service is back online.</p>
-        </div>
+        <EmptyState
+          icon={ShoppingBag}
+          title="Cart could not be loaded"
+          description="Please retry once the Cart service is back online."
+          action={
+            <Button variant="secondary" onClick={loadCart}>
+              Retry
+            </Button>
+          }
+        />
       ) : items.length === 0 ? (
-        <div className="empty-card">
-          <h3>Your cart is empty</h3>
-          <p className="muted">Add products from the shop before checking out.</p>
-          <Link to="/shop" className="btn btn-primary">
-            Browse Shop
-          </Link>
-        </div>
+        <EmptyState
+          icon={ShoppingBag}
+          title="Your cart is empty"
+          description="Add products from the shop before checking out."
+          action={
+            <Link to="/shop" className="ui-btn ui-btn--primary ui-btn--md">
+              Browse Shop
+            </Link>
+          }
+        />
       ) : (
-        <div className="card">
-          <div className="cart-list">
-            {items.map((item) => {
-              const busy = busyProductId === item.product_id;
-              return (
-                <div key={item.product_id} className="cart-row">
-                  <div className="cart-info">
-                    <strong>{item.name}</strong>
-                    <span className="muted">{formatPrice(item.unit_price)} each</span>
-                  </div>
-                  <div className="cart-controls">
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-outline"
-                      disabled={busy || item.qty <= 1}
-                      onClick={() => handleQtyChange(item.product_id, item.qty - 1)}
-                      aria-label={`Decrease quantity of ${item.name}`}
+        <div className="cart-layout">
+          <Card className="cart-items-panel" padded={false}>
+            <div className="cart-list">
+              {items.map((item) => {
+                const busy = busyProductId === item.product_id;
+                return (
+                  <div key={item.product_id} className="cart-row">
+                    <Link
+                      to={`/product/${item.product_id}`}
+                      className="cart-thumb-link"
+                      aria-label={item.name}
                     >
-                      −
-                    </button>
-                    <span className="qty-value">{item.qty}</span>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-outline"
-                      disabled={busy}
-                      onClick={() => handleQtyChange(item.product_id, item.qty + 1)}
-                      aria-label={`Increase quantity of ${item.name}`}
-                    >
-                      +
-                    </button>
-                  </div>
-                  <div className="cart-line-total">{formatPrice(item.line_total)}</div>
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-danger"
-                    disabled={busy}
-                    onClick={() => handleRemove(item.product_id)}
-                  >
-                    Remove
-                  </button>
-                </div>
-              );
-            })}
-          </div>
+                      <ProductImage
+                        src={item.image_url || productImages[item.product_id]}
+                        name={item.name}
+                        size="thumb"
+                      />
+                    </Link>
 
-          <div className="cart-summary">
-            <div>
-              <span className="muted">{cart.item_count} item(s)</span>
-              <div className="summary-total">Total: {formatPrice(cart.total)}</div>
+                    <div className="cart-info">
+                      <Link to={`/product/${item.product_id}`} className="cart-item-title">
+                        {item.name}
+                      </Link>
+                      <span className="muted small-text">{formatPrice(item.unit_price)} each</span>
+                    </div>
+
+                    <div className="cart-row-actions">
+                      <QuantityStepper
+                        size="sm"
+                        value={item.qty}
+                        min={1}
+                        max={99}
+                        disabled={busy}
+                        onChange={(nextQty) => handleQtyChange(item.product_id, nextQty)}
+                        itemName={item.name}
+                      />
+
+                      <div className="cart-line-total">
+                        <PriceTag amount={item.line_total} size="md" />
+                      </div>
+
+                      <button
+                        type="button"
+                        className="ui-icon-btn ui-icon-btn--danger"
+                        disabled={busy}
+                        onClick={() => handleRemove(item.product_id)}
+                        aria-label={`Remove ${item.name}`}
+                      >
+                        <Trash2 size={16} aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
-            <button
-              type="button"
-              className="btn btn-primary"
+          </Card>
+
+          <Card className="cart-summary-panel" as="aside" aria-label="Order summary">
+            <h2>Order summary</h2>
+            <div className="summary-rows">
+              <div className="summary-row">
+                <span className="muted">Items</span>
+                <span>{cart.item_count}</span>
+              </div>
+              <div className="summary-row summary-row--total">
+                <span>Subtotal</span>
+                <PriceTag amount={cart.total} size="lg" />
+              </div>
+            </div>
+            <p className="muted small-text summary-note">
+              Taxes and delivery calculated at checkout.
+            </p>
+            <Button
+              variant="primary"
+              size="lg"
+              fullWidth
+              loading={checkingOut}
               disabled={checkingOut}
               onClick={handleCheckout}
             >
               {checkingOut ? "Placing order..." : "Checkout"}
-            </button>
-          </div>
+            </Button>
+          </Card>
         </div>
       )}
     </section>

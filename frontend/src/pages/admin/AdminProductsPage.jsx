@@ -1,17 +1,20 @@
 import { useCallback, useEffect, useState } from "react";
+import { PackagePlus } from "lucide-react";
 import { api } from "../../api/client";
 import { Banner } from "../../components/Banner";
+import { Badge, Button, Card, EmptyState, Modal, TableSkeleton } from "../../components/ui";
+import { formatPrice } from "../../utils/format";
 
-const EMPTY_FORM = { name: "", description: "", price: "", stock: "", image_url: "" };
-
-function formatPrice(amount) {
-  return `₹${Number(amount).toFixed(2)}`;
-}
+const EMPTY_FORM = { name: "", category: "", description: "", price: "", stock: "", image_url: "" };
 
 function validateProductForm(form) {
   const name = form.name.trim();
   if (!name || name.length > 200) {
     return "Name is required (1–200 characters).";
+  }
+  const category = form.category.trim();
+  if (!category || category.length > 100) {
+    return "Category is required (1–100 characters).";
   }
   const price = Number(form.price);
   if (!Number.isFinite(price) || price <= 0) {
@@ -69,6 +72,7 @@ export function AdminProductsPage() {
     setEditingId(product.id);
     setForm({
       name: product.name,
+      category: product.category || "",
       description: product.description || "",
       price: String(product.price),
       stock: String(product.stock),
@@ -93,6 +97,7 @@ export function AdminProductsPage() {
 
     const payload = {
       name: form.name.trim(),
+      category: form.category.trim(),
       description: form.description.trim(),
       price: Number(form.price),
       stock: Number(form.stock),
@@ -143,11 +148,13 @@ export function AdminProductsPage() {
       <div className="page-header">
         <div>
           <h1>Manage Products</h1>
-          <p className="muted">Create, edit, or delete catalogue items. Rows with stock &lt; 10 are highlighted.</p>
+          <p className="muted">
+            Create, edit, or delete catalogue items. Rows with stock &lt; 10 are highlighted.
+          </p>
         </div>
-        <button type="button" className="btn btn-primary" onClick={openCreate}>
+        <Button variant="primary" onClick={openCreate}>
           New product
-        </button>
+        </Button>
       </div>
 
       <Banner
@@ -164,23 +171,35 @@ export function AdminProductsPage() {
       <Banner variant="success" message={notice} />
 
       {showForm && (
-        <div className="card form-panel">
+        <Card className="form-panel">
           <h2>{editingId === null ? "Create product" : `Edit product #${editingId}`}</h2>
           <Banner variant="error" title="Validation" message={validationError} />
           <form onSubmit={handleSave} className="form" noValidate>
             <div className="form-grid">
-              <label className="field">
+              <label className="field" htmlFor="prod-name">
                 <span>Name</span>
                 <input
+                  id="prod-name"
                   type="text"
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="Wireless Mouse"
+                  placeholder="Wireless Over-Ear Headphones"
                 />
               </label>
-              <label className="field">
+              <label className="field" htmlFor="prod-category">
+                <span>Category</span>
+                <input
+                  id="prod-category"
+                  type="text"
+                  value={form.category}
+                  onChange={(e) => setForm({ ...form, category: e.target.value })}
+                  placeholder="Audio"
+                />
+              </label>
+              <label className="field" htmlFor="prod-price">
                 <span>Price (₹, &gt; 0)</span>
                 <input
+                  id="prod-price"
                   type="number"
                   step="0.01"
                   value={form.price}
@@ -188,9 +207,10 @@ export function AdminProductsPage() {
                   placeholder="799"
                 />
               </label>
-              <label className="field">
+              <label className="field" htmlFor="prod-stock">
                 <span>Stock (&ge; 0)</span>
                 <input
+                  id="prod-stock"
                   type="number"
                   step="1"
                   value={form.stock}
@@ -198,9 +218,10 @@ export function AdminProductsPage() {
                   placeholder="25"
                 />
               </label>
-              <label className="field">
+              <label className="field" htmlFor="prod-image">
                 <span>Image URL (optional)</span>
                 <input
+                  id="prod-image"
                   type="text"
                   value={form.image_url}
                   onChange={(e) => setForm({ ...form, image_url: e.target.value })}
@@ -208,9 +229,10 @@ export function AdminProductsPage() {
                 />
               </label>
             </div>
-            <label className="field">
+            <label className="field" htmlFor="prod-desc">
               <span>Description (optional)</span>
               <input
+                id="prod-desc"
                 type="text"
                 value={form.description}
                 onChange={(e) => setForm({ ...form, description: e.target.value })}
@@ -218,40 +240,52 @@ export function AdminProductsPage() {
               />
             </label>
             <div className="modal-actions">
-              <button
-                type="button"
-                className="btn btn-outline"
+              <Button
+                variant="secondary"
                 disabled={saving}
                 onClick={() => setShowForm(false)}
               >
                 Cancel
-              </button>
-              <button type="submit" className="btn btn-primary" disabled={saving}>
+              </Button>
+              <Button type="submit" variant="primary" loading={saving}>
                 {saving ? "Saving..." : editingId === null ? "Create" : "Save changes"}
-              </button>
+              </Button>
             </div>
           </form>
-        </div>
+        </Card>
       )}
 
       {loading ? (
-        <div className="state-box">Loading products...</div>
+        <TableSkeleton rows={5} />
       ) : loadError ? (
-        <div className="empty-card">
-          <h3>Products could not be loaded</h3>
-        </div>
+        <EmptyState
+          icon={PackagePlus}
+          title="Products could not be loaded"
+          action={
+            <Button variant="secondary" onClick={loadProducts}>
+              Retry
+            </Button>
+          }
+        />
       ) : products.length === 0 ? (
-        <div className="empty-card">
-          <h3>No products yet</h3>
-          <p className="muted">Create your first product to populate the shop.</p>
-        </div>
+        <EmptyState
+          icon={PackagePlus}
+          title="No products yet"
+          description="Create your first product to populate the shop."
+          action={
+            <Button variant="primary" onClick={openCreate}>
+              New product
+            </Button>
+          }
+        />
       ) : (
-        <div className="card table-wrap">
+        <Card className="table-wrap" padded={false}>
           <table className="data-table">
             <thead>
               <tr>
                 <th>ID</th>
                 <th>Name</th>
+                <th>Category</th>
                 <th>Price</th>
                 <th>Stock</th>
                 <th>Actions</th>
@@ -269,64 +303,56 @@ export function AdminProductsPage() {
                         <div className="muted small-text">{product.description}</div>
                       )}
                     </td>
+                    <td>{product.category || "—"}</td>
                     <td>{formatPrice(product.price)}</td>
                     <td>
-                      <span className={`stock-badge ${isLow ? "out" : "in"}`}>
+                      <Badge tone={product.stock <= 0 ? "danger" : isLow ? "warning" : "success"}>
                         {product.stock} {isLow ? "(Low)" : ""}
-                      </span>
+                      </Badge>
                     </td>
                     <td className="table-actions">
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-outline"
-                        onClick={() => openEdit(product)}
-                      >
+                      <Button variant="secondary" size="sm" onClick={() => openEdit(product)}>
                         Edit
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-danger"
-                        onClick={() => setConfirmDelete(product)}
-                      >
+                      </Button>
+                      <Button variant="danger" size="sm" onClick={() => setConfirmDelete(product)}>
                         Delete
-                      </button>
+                      </Button>
                     </td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
-        </div>
+        </Card>
       )}
 
-      {confirmDelete && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="delete-title">
-          <div className="card modal-card">
-            <h2 id="delete-title">Delete product</h2>
+      <Modal
+        open={Boolean(confirmDelete)}
+        title="Delete product"
+        titleId="delete-title"
+        onClose={() => setConfirmDelete(null)}
+        preventClose={deleting}
+      >
+        {confirmDelete && (
+          <>
             <p className="muted">
               Are you sure you want to delete <strong>{confirmDelete.name}</strong>?
             </p>
             <div className="modal-actions">
-              <button
-                type="button"
-                className="btn btn-outline"
+              <Button
+                variant="secondary"
                 disabled={deleting}
                 onClick={() => setConfirmDelete(null)}
               >
                 Cancel
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger"
-                disabled={deleting}
-                onClick={handleDelete}
-              >
+              </Button>
+              <Button variant="danger" loading={deleting} onClick={handleDelete}>
                 {deleting ? "Deleting..." : "Confirm delete"}
-              </button>
+              </Button>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </Modal>
     </section>
   );
 }

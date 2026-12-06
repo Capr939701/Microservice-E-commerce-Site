@@ -261,9 +261,14 @@ def test_another_users_payment_and_order_not_pending(payment_env, monkeypatch):
     )
 
 
-def test_simulate_disabled_when_provider_is_not_mock(payment_env, monkeypatch):
+def test_simulate_disabled_and_razorpay_provider_flow(payment_env, monkeypatch):
+    import hashlib
+    import hmac
+
     client, config, _database, _models, providers = payment_env
     monkeypatch.setattr(config, "PAYMENT_PROVIDER", "razorpay")
+    monkeypatch.setattr(config, "RAZORPAY_KEY_ID", "rzp_test_unit_key")
+    monkeypatch.setattr(config, "RAZORPAY_KEY_SECRET", "unit_razorpay_secret_value")
 
     user1 = {"Authorization": f"Bearer {_make_token(1)}"}
     resp = client.post(
@@ -273,11 +278,53 @@ def test_simulate_disabled_when_provider_is_not_mock(payment_env, monkeypatch):
     )
     assert resp.status_code == 404
 
-    stub = providers.RazorpayProvider()
-    with pytest.raises(NotImplementedError):
-        stub.create_order(1000, "order_1")
-    with pytest.raises(NotImplementedError):
-        stub.verify_signature("rp_1", "pay_1", "sig")
+    with pytest.raises(RuntimeError):
+        providers.RazorpayProvider("", "")
+
+    def fake_post(url, auth=None, json=None, timeout=None):
+        assert url == "https://api.razorpay.com/v1/orders"
+        assert auth == ("rzp_test_unit_key", "unit_razorpay_secret_value")
+        assert json == {"amount": 79900, "currency": "INR", "receipt": "order_40"}
+        return _resp("POST", url, 200, {"id": "order_rzp_unit_123"})
+
+    def fake_request(method, url, timeout=None, headers=None, **kwargs):
+        if method == "GET" and url == "http://order.test/internal/orders/40":
+            return _resp(method, url, 200, {"id": 40, "user_id": 1, "total": 799.0, "status": "PENDING"})
+        if method == "POST" and url == "http://order.test/internal/orders/40/confirm":
+            return _resp(method, url, 200, {"id": 40, "user_id": 1, "total": 799.0, "status": "CONFIRMED"})
+        raise AssertionError(f"Unexpected HTTP call: {method} {url}")
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    monkeypatch.setattr(httpx, "request", fake_request)
+
+    created = client.post("/payments/create", json={"order_id": 40}, headers=user1)
+    assert created.status_code == 200
+    body = created.json()
+    assert body["provider"] == "razorpay"
+    assert body["provider_order_id"] == "order_rzp_unit_123"
+    assert body["public_key"] == "rzp_test_unit_key"
+    assert "unit_razorpay_secret_value" not in created.text
+
+    good_sig = hmac.new(
+        b"unit_razorpay_secret_value",
+        b"order_rzp_unit_123|pay_rzp_unit_999",
+        hashlib.sha256,
+    ).hexdigest()
+    verified = client.post(
+        "/payments/verify",
+        json={
+            "provider_order_id": "order_rzp_unit_123",
+            "provider_payment_id": "pay_rzp_unit_999",
+            "signature": good_sig,
+        },
+        headers=user1,
+    )
+    assert verified.status_code == 200
+    assert verified.json()["status"] == "PAID"
+
+    # Bad signature returns False from verify_signature
+    rp = providers.get_provider()
+    assert rp.verify_signature("order_rzp_unit_123", "pay_rzp_unit_999", "tampered") is False
 
 
 def test_order_down_during_verify_returns_503_and_keeps_payment_created(payment_env, monkeypatch):

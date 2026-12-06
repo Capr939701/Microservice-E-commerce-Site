@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { Package } from "lucide-react";
 import { api } from "../api/client";
 import { Banner } from "../components/Banner";
 import { OrderCard } from "../components/OrderCard";
 import { TestPaymentModal } from "../components/TestPaymentModal";
+import { Button, EmptyState, OrdersSkeleton } from "../components/ui";
+import { useCart } from "../context/CartContext";
 import { usePaymentFlow } from "../hooks/usePaymentFlow";
 
 export function OrdersPage() {
+  const { refreshCart } = useCart();
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -23,6 +27,9 @@ export function OrdersPage() {
       setOrders((prev) =>
         prev.map((o) => (o.id === updated.id ? updated : o))
       );
+      if (updated?.status === "CONFIRMED") {
+        refreshCart();
+      }
     },
   });
 
@@ -66,20 +73,29 @@ export function OrdersPage() {
       />
 
       {loading ? (
-        <div className="state-box">Loading orders...</div>
+        <OrdersSkeleton count={3} />
       ) : error ? (
-        <div className="empty-card">
-          <h3>Orders could not be loaded</h3>
-          <p className="muted">Please try again shortly.</p>
-        </div>
+        <EmptyState
+          icon={Package}
+          title="Orders could not be loaded"
+          description="Please try again shortly."
+          action={
+            <Button variant="secondary" onClick={loadOrders}>
+              Retry
+            </Button>
+          }
+        />
       ) : orders.length === 0 ? (
-        <div className="empty-card">
-          <h3>No orders yet</h3>
-          <p className="muted">Place your first order from your cart.</p>
-          <Link to="/shop" className="btn btn-primary">
-            Go to Shop
-          </Link>
-        </div>
+        <EmptyState
+          icon={Package}
+          title="No orders yet"
+          description="Place your first order from your cart."
+          action={
+            <Link to="/shop" className="ui-btn ui-btn--primary ui-btn--md">
+              Go to Shop
+            </Link>
+          }
+        />
       ) : (
         <div className="orders-list">
           {orders.map((order) => (

@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { api } from "../api/client";
+import { Button } from "./ui/Button";
+import { Modal } from "./ui/Modal";
 
 function formatRupeesFromPaise(amountPaise) {
   return `₹${(Number(amountPaise) / 100).toFixed(2)}`;
@@ -8,9 +10,8 @@ function formatRupeesFromPaise(amountPaise) {
 export function TestPaymentModal({ payment, onComplete, onCancel, onError }) {
   const [submitting, setSubmitting] = useState(false);
 
-  if (!payment) return null;
-
   async function handleSimulate(outcome) {
+    if (!payment) return;
     setSubmitting(true);
     try {
       const sim = await api.simulateMockPayment(payment.payment_id, outcome);
@@ -27,49 +28,50 @@ export function TestPaymentModal({ payment, onComplete, onCancel, onError }) {
   }
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="mock-pay-title">
-      <div className="card modal-card">
-        <div className="modal-header">
-          <h2 id="mock-pay-title">Test payment</h2>
-          <button
-            type="button"
-            className="btn btn-sm btn-outline"
-            disabled={submitting}
-            onClick={onCancel}
-            aria-label="Close payment modal"
-          >
-            Cancel
-          </button>
-        </div>
+    <Modal
+      open={Boolean(payment)}
+      title="Test payment"
+      titleId="mock-pay-title"
+      onClose={onCancel}
+      preventClose={submitting}
+    >
+      {payment && (
+        <>
+          <p className="muted">
+            Simulated checkout for <strong>Order #{payment.order_id}</strong>
+          </p>
 
-        <p className="muted">
-          Simulated checkout for <strong>Order #{payment.order_id}</strong>
-        </p>
+          <div className="modal-summary">
+            <span>Amount</span>
+            <strong>{formatRupeesFromPaise(payment.amount)}</strong>
+          </div>
 
-        <div className="modal-summary">
-          <span>Amount</span>
-          <strong>{formatRupeesFromPaise(payment.amount)}</strong>
-        </div>
-
-        <div className="modal-actions">
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={submitting}
-            onClick={() => handleSimulate("success")}
-          >
-            {submitting ? "Processing..." : "Pay successfully"}
-          </button>
-          <button
-            type="button"
-            className="btn btn-danger"
-            disabled={submitting}
-            onClick={() => handleSimulate("failure")}
-          >
-            Simulate failure
-          </button>
-        </div>
-      </div>
-    </div>
+          <div className="modal-actions">
+            <Button
+              variant="secondary"
+              disabled={submitting}
+              onClick={onCancel}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              disabled={submitting}
+              onClick={() => handleSimulate("failure")}
+            >
+              Simulate failure
+            </Button>
+            <Button
+              variant="primary"
+              disabled={submitting}
+              loading={submitting}
+              onClick={() => handleSimulate("success")}
+            >
+              {submitting ? "Processing..." : "Pay successfully"}
+            </Button>
+          </div>
+        </>
+      )}
+    </Modal>
   );
 }

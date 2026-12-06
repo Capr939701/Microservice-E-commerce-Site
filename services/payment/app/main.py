@@ -1,16 +1,16 @@
-import socket
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import clients, models, schemas
+from . import clients, config, models, schemas
 from .database import Base, engine, get_db
-from .providers import MockProvider, get_provider
+from .observability import setup_observability
+from .providers import MockProvider, ProviderUnavailable, get_provider
 from .security import current_user_id
 
 
@@ -22,13 +22,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Payment Service", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
-
-
-@app.middleware("http")
-async def served_by(request: Request, call_next):
-    response = await call_next(request)
-    response.headers["X-Served-By"] = socket.gethostname()
-    return response
+setup_observability(app, "payment")
 
 
 def _to_verify_out(payment: models.Payment) -> schemas.VerifyPaymentOut:
@@ -45,7 +39,11 @@ def _to_verify_out(payment: models.Payment) -> schemas.VerifyPaymentOut:
 @app.get("/health")
 def health(db: Session = Depends(get_db)):
     db.execute(select(1))
-    return {"service": "payment", "status": "ok"}
+    return {
+        "service": "payment",
+        "status": "ok",
+        "dependencies": {"order": clients.order_breaker.state},
+    }
 
 
 @app.post("/payments/create", response_model=schemas.CreatePaymentOut)
@@ -78,11 +76,15 @@ def create_payment(
             provider_order_id=existing.provider_order_id,
             amount=existing.amount_paise,
             provider=existing.provider,
+            public_key=config.RAZORPAY_KEY_ID or None if existing.provider == "razorpay" else None,
         )
 
     provider = get_provider()
     amount_paise = int(round(float(order["total"]) * 100))
-    provider_order_id = provider.create_order(amount_paise, receipt=f"order_{body.order_id}")
+    try:
+        provider_order_id = provider.create_order(amount_paise, receipt=f"order_{body.order_id}")
+    except ProviderUnavailable:
+        raise HTTPException(503, "Payments are temporarily unavailable. Please try again shortly.")
 
     payment = models.Payment(
         order_id=body.order_id,
@@ -101,6 +103,7 @@ def create_payment(
         provider_order_id=payment.provider_order_id,
         amount=payment.amount_paise,
         provider=payment.provider,
+        public_key=provider.public_key,
     )
 
 
@@ -110,6 +113,8 @@ def simulate_mock_payment(
     user_id: int = Depends(current_user_id),
     db: Session = Depends(get_db),
 ):
+    if config.PAYMENT_PROVIDER.lower() != "mock":
+        raise HTTPException(404, "Not found")
     provider = get_provider()
     if not isinstance(provider, MockProvider):
         raise HTTPException(404, "Not found")
